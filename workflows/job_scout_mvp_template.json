@@ -1,0 +1,736 @@
+{
+  "name": "Job Scout MVP (public template)",
+  "nodes": [
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "7d0bb26e-1352-4f27-9c5d-b7b210be88d3",
+              "name": "vault_path",
+              "value": "/path/to/your/Obsidian/Vault/Job-Search",
+              "type": "string"
+            },
+            {
+              "id": "22abf884-5ec8-463d-a19e-497821f1b93a",
+              "name": "include_keywords",
+              "value": "=[\"Software Engineer\", \"Backend Developer\"]",
+              "type": "string"
+            },
+            {
+              "id": "fa072124-502e-49e8-bf2e-e5566d363cdb",
+              "name": "exclude_keywords",
+              "value": "=[\"Senior\", \"Lead\", \"Head\", \"Intern\", \"Principal\"]",
+              "type": "string"
+            },
+            {
+              "id": "f28908ff-0bd9-4c13-8ff2-de01b9fe503c",
+              "name": "search_queries",
+              "value": "=[{\"q\": \"backend developer remote\", \"remotive_search\": \"backend developer\", \"web3_url\": \"https://web3.career/engineer+remote-jobs\"}]",
+              "type": "string"
+            },
+            {
+              "id": "89e249b2-41ba-464e-a640-eb928fd2da7c",
+              "name": "candidate_profile",
+              "value": "Skills: [fill in]. Target roles: [fill in]. Location: [fill in]. NOT looking for: [fill in].",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -880,
+        2496
+      ],
+      "id": "b860a72d-862d-4d53-b6b3-1b4730dfafe3",
+      "name": "Config (fill in your data)"
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 7
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        -624,
+        2496
+      ],
+      "id": "0962440a-3b3e-429b-a3aa-629aa8c26279",
+      "name": "Schedule Trigger"
+    },
+    {
+      "parameters": {
+        "fileSelector": "={{ $('Config (fill in your data)').first().json.vault_path }}/seen_jobs.md",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1.1,
+      "position": [
+        -352,
+        2304
+      ],
+      "id": "eb965eb5-e4ec-4db4-a9bd-2234c978d01e",
+      "name": "Seen Jobs — Read File"
+    },
+    {
+      "parameters": {
+        "jsCode": "try {\n  const content = items[0].binary.data \n    ? Buffer.from(items[0].binary.data.data, 'base64').toString('utf8')\n    : '';\n  const urls = content.match(/https?:\\/\\/[^\\s\\)]+/g) || [];\n  return [{ json: { seenUrls: urls } }];\n} catch(e) {\n  return [{ json: { seenUrls: [] } }];\n}"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -112,
+        2304
+      ],
+      "id": "8b6fac2b-743c-43b6-9344-f31ef07f04e2",
+      "name": "Seen Jobs — Parse URLs"
+    },
+    {
+      "parameters": {
+        "url": "https://serpapi.com/search.json",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "engine",
+              "value": "google_jobs"
+            },
+            {
+              "name": "q",
+              "value": "={{ $json.q }}"
+            },
+            {
+              "name": "api_key",
+              "value": "YOUR_SERPAPI_KEY_HERE"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        112,
+        2192
+      ],
+      "id": "7cf5ebc0-92eb-43f9-8371-3917f5ad942e",
+      "name": "Google HTTP Request",
+      "executeOnce": false
+    },
+    {
+      "parameters": {
+        "jsCode": "const data = items[0].json;\nconst jobs = data.jobs_results || [];\nconst sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);\n\nfunction parsePostedAt(str) {\n  if (!str) return null;\n  const match = str.match(/(\\d+)\\s+(hour|day|week|month)/i);\n  if (!match) return null;\n  const [, num, unit] = match;\n  const n = parseInt(num, 10);\n  const now = Date.now();\n  const unitMs = { hour: 3600000, day: 86400000, week: 604800000, month: 2592000000 };\n  return new Date(now - n * (unitMs[unit.toLowerCase()] || 0));\n}\n\nreturn jobs\n  .filter(job => {\n    const postedAt = parsePostedAt(job.detected_extensions?.posted_at);\n    if (!postedAt) return true; // no posted_at field — we let it pass\n    return postedAt >= sevenDaysAgo;\n  })\n  .map(job => ({\n    json: {\n      title: job.title || 'N/A',\n      company: job.company_name || 'N/A',\n      url: job.apply_options?.[0]?.link || job.link || job.related_links?.[0]?.link || 'N/A',\n      location: job.location || 'N/A',\n      description: (job.description || job.snippet || '').slice(0, 300),\n      source: 'serpapi'\n    }\n  }));\n// const data = items[0].json;\n// const jobs = data.jobs_results || [];\n// return jobs.map(job => ({\n//   json: {\n//     title: job.title || 'N/A',\n//     company: job.company_name || 'N/A',\n//     url: job.apply_options?.[0]?.link || job.link || job.related_links?.[0]?.link || 'N/A',\n//     location: job.location || 'N/A',\n//     description: (job.description || job.snippet || '').slice(0, 300),\n//     source: 'serpapi'\n//   }\n// }));\n// // const data = items[0].json;\n// // return [{\n// //   json: {\n// //     _keys: Object.keys(data).join(', '),\n// //     _sample: JSON.stringify(data).slice(0, 500)\n// //   }\n// // }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        304,
+        2192
+      ],
+      "id": "4cfc16b7-cdeb-43cc-882b-3c2c5b96629e",
+      "name": "Normalize + Date Filter (SerpAPI)"
+    },
+    {
+      "parameters": {
+        "url": "https://remotive.com/api/remote-jobs",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        80,
+        2496
+      ],
+      "id": "c18bf1b8-4a08-44a9-bfc6-0dcc03ed8f09",
+      "name": "Remotive HTTP Request"
+    },
+    {
+      "parameters": {
+        "jsCode": "const data = items[0].json;\nconst jobs = data.jobs || [];\nconst sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);\n\nreturn jobs\n  .filter(job => {\n    if (!job.publication_date) return true; // no date field — let it pass as is\n    return new Date(job.publication_date) >= sevenDaysAgo;\n  })\n  .map(job => ({\n    json: {\n      title: job.title || 'N/A',\n      company: job.company_name || 'N/A',\n      url: job.url || 'N/A',\n      location: job.candidate_required_location || 'Remote',\n      description: (job.description || job.tags?.join(', ') || '')\n        .toString()\n        .replace(/<[^>]*>/g, '')\n        .replace(/&[a-z]+;/g, ' ')\n        .replace(/--tw-[\\w-]+:[^;]+;/g, '')\n        .replace(/\\s+/g, ' ')\n        .trim()\n        .slice(0, 300),\n      source: 'remotive'\n    }\n  }));\n// const data = items[0].json;\n// const jobs = data.jobs || [];\n// return jobs.map(job => ({\n//   json: {\n//     title: job.title || 'N/A',\n//     company: job.company_name || 'N/A',\n//     url: job.url || 'N/A',\n//     location: job.candidate_required_location || 'Remote',\n//     description: (job.description || job.tags?.join(', ') || '')\n//       .toString()\n//       .replace(/<[^>]*>/g, '')\n//       .replace(/&[a-z]+;/g, ' ')\n//       .replace(/--tw-[\\w-]+:[^;]+;/g, '')\n//       .replace(/\\s+/g, ' ')\n//       .trim()\n//       .slice(0, 300),\n//     source: 'remotive'\n//   }\n// }));"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        288,
+        2496
+      ],
+      "id": "a2c752fd-600f-4311-b833-7f2ce7bd9f94",
+      "name": "Normalize + Date Filter (Remotive)"
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.web3_url }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "User-Agent",
+              "value": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        80,
+        2752
+      ],
+      "id": "d8c0593c-3dcb-4fd8-bcba-914a485fde84",
+      "name": "Web3 HTTP Request"
+    },
+    {
+      "parameters": {
+        "operation": "extractHtmlContent",
+        "extractionValues": {
+          "values": [
+            {
+              "key": "title",
+              "cssSelector": "td:nth-child(1) a",
+              "returnArray": true
+            },
+            {
+              "key": "link",
+              "cssSelector": "td:nth-child(1) a",
+              "returnValue": "attribute",
+              "attribute": "href",
+              "returnArray": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.html",
+      "typeVersion": 1.2,
+      "position": [
+        304,
+        2752
+      ],
+      "id": "509b435f-f319-4d05-b9bb-b20c563adb90",
+      "name": "Extract HTML"
+    },
+    {
+      "parameters": {
+        "jsCode": "return items.flatMap(item => {\n  const titles = item.json.title;\n  const links = item.json.link;\n  return titles.map((title, index) => ({\n    json: {\n      title: title,\n      link: \"https://web3.career\" + links[index],\n      source: \"web3.career\"\n    }\n  }));\n});"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        512,
+        2752
+      ],
+      "id": "ca96061f-d2d8-46e8-a601-b391ba28acf9",
+      "name": "Parse Job Links"
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.link }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "User-Agent",
+              "value": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        688,
+        2752
+      ],
+      "id": "227d8e7d-567f-4579-a0b5-318d5399aa30",
+      "name": "Fetch Job Pages"
+    },
+    {
+      "parameters": {
+        "amount": 6
+      },
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        864,
+        2752
+      ],
+      "id": "4003c35d-2049-49d0-8d2e-6c3ef3cd16d7",
+      "name": "Rate Limit Wait",
+      "webhookId": "38be7d4b-b057-48bf-b8c4-37c6e5642a23"
+    },
+    {
+      "parameters": {
+        "jsCode": "return items.map(item => {\n  const html = item.json.data;\n\n  // Extract description from meta tag\n  const metaMatch = html.match(/name=\"description\"\\s+content=\"([^\"]+)\"/i)\n    || html.match(/content=\"([^\"]+)\"\\s+name=\"description\"/i)\n    || html.match(/property=\"og:description\"\\s+content=\"([^\"]+)\"/i)\n    || html.match(/content=\"([^\"]+)\"\\s+property=\"og:description\"/i);\n  const description = metaMatch ? metaMatch[1] : '';\n\n  // Extract title from <title> tag\n  const titleMatch = html.match(/<title>([^<]+)<\\/title>/i);\n  const rawTitle = titleMatch ? titleMatch[1] : 'N/A';\n  const title = rawTitle.split(' at ')[0].replace(/\\$[\\d\\w\\s\\-]+/g, '').trim();\n\n  // Extract url from canonical link\n  const urlMatch = html.match(/property=\"og:url\"\\s+content=\"([^\"]+)\"/i)\n    || html.match(/content=\"([^\"]+)\"\\s+property=\"og:url\"/i)\n    || html.match(/<link rel=\"canonical\"\\s+href=\"([^\"]+)\"/i);\n  const url = urlMatch ? urlMatch[1] : 'N/A';\n\n  // Extract company from title (after \" at \")\n  const companyMatch = rawTitle.match(/ at (.+)$/i);\n  const company = companyMatch ? companyMatch[1].trim() : 'N/A';\n\n  return {\n    json: {\n      title: title,\n      company: company,\n      url: url,\n      location: 'Remote',\n      description: description.slice(0, 300),\n      source: 'web3.career'\n    }\n  };\n});"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1040,
+        2752
+      ],
+      "id": "e99458fb-61dc-409b-ac4b-410a3f0026c4",
+      "name": "Normalize (No Date, Web3)"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Reads the list of search queries from the Config node.\n// Format: [{ q: \"search string\", remotive_search: \"keyword\", web3_url: \"https://web3.career/...\" }]\nconst config = $('Config (fill in your data)').first().json;\nconst queries = JSON.parse(config.search_queries);\n\nreturn queries.map(item => ({ json: item }));"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -208,
+        2496
+      ],
+      "id": "9f31cd28-b626-4621-aef8-f7260d566f74",
+      "name": "Dedup + Keyword Filter"
+    },
+    {
+      "parameters": {
+        "numberInputs": 3
+      },
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        512,
+        2480
+      ],
+      "id": "ba35c1cc-b248-43ce-8193-0e0bc9ceab8d",
+      "name": "Merge Sources"
+    },
+    {
+      "parameters": {
+        "jsCode": "const config = $('Config (fill in your data)').first().json;\nconst INCLUDE_ROLES = JSON.parse(config.include_keywords).map(k => k.toLowerCase());\nconst EXCLUDE = JSON.parse(config.exclude_keywords).map(k => k.toLowerCase());\n\nconst seenUrls = new Set($('Seen Jobs — Parse URLs').first().json.seenUrls || []);\n\nconst sorted = [\n  ...items.filter(j => j.json.source === 'serpapi'),\n  ...items.filter(j => j.json.source === 'remotive'),\n  ...items.filter(j => j.json.source === 'web3.career')\n];\n\nconst seen = new Set();\nconst unique = sorted.filter(job => {\n  const url = job.json.url || job.json.link || '';\n  if (seen.has(url) || seenUrls.has(url)) return false;\n  seen.add(url);\n  return true;\n});\n\nconst filtered = unique.filter(job => {\n  const title = (job.json.title || '').toLowerCase();\n  const hasExcluded = EXCLUDE.some(w => title.includes(w));\n  const hasIncluded = INCLUDE_ROLES.some(w => title.includes(w));\n  return !hasExcluded && hasIncluded;\n});\n\nreturn filtered.slice(0, 40).map(job => ({\n  json: {\n    title: job.json.title || 'N/A',\n    company: job.json.company || job.json.company_name || 'N/A',\n    url: job.json.url || job.json.link || 'N/A',\n    location: job.json.location || 'N/A',\n    description: (job.json.description || '').toString()\n      .replace(/<[^>]*>/g, '')\n      .replace(/&[a-z]+;/g, ' ')\n      .replace(/\\s+/g, ' ')\n      .trim()\n      .slice(0, 300),\n    source: job.json.source\n  }\n}));"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        2496
+      ],
+      "id": "50dabe87-1aaa-4e7f-b36f-7d518cc89d14",
+      "name": "Build Scoring Batch"
+    },
+    {
+      "parameters": {
+        "amount": 12
+      },
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        928,
+        2496
+      ],
+      "id": "747dd20e-5bc5-49c7-a900-8825b2d2a11d",
+      "name": "Rate Limit Wait (Gemini)",
+      "webhookId": "38be7d4b-b057-48bf-b8c4-37c6e5642a23"
+    },
+    {
+      "parameters": {
+        "jsCode": "const jobs = items.map((job, i) => ({\n  index: i,\n  title: job.json.title,\n  company: job.json.company,\n  url: job.json.url,\n  location: job.json.location,\n  description: job.json.description\n}));\n\nreturn [{\n  json: {\n    batch: JSON.stringify(jobs)\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1136,
+        2496
+      ],
+      "id": "034a2a0a-a997-480f-ba96-c9ceec13704e",
+      "name": "Build Gemini Payload"
+    },
+    {
+      "parameters": {
+        "modelId": {
+          "__rl": true,
+          "value": "models/gemini-2.5-flash",
+          "mode": "list",
+          "cachedResultName": "models/gemini-2.5-flash"
+        },
+        "messages": {
+          "values": [
+            {
+              "content": "=You are a job fit evaluator. Candidate profile:\n{{ $('Config (fill in your data)').first().json.candidate_profile }}\n\nScoring (total 0-16):\n- Domain Fit 0-3 (Finance/Web3/Risk)\n- Analytics Fit 0-3 (BI/Data/Product Analytics)\n- Stack Fit 0-4 (SQL/Python/PowerBI/Tableau/dbt/Dune)\n- Impact Fit 0-3 (Automation/Optimization/Metrics)\n- Growth Fit 0-3 (Career progression/Web3/Portfolio)\n\nTiers: 13-16=Strong, 9-12=Moderate, 5-8=Weak, 0-4=No Match\napply: true if score >= 9\n\nEvaluate ALL jobs and return ONLY a valid JSON array, no markdown:\n[{\"index\":0,\"title\":\"...\",\"company\":\"...\",\"url\":\"https://...\",\"score\":12,\"tier\":\"Moderate Match\",\"domain_fit\":2,\"analytics_fit\":3,\"stack_fit\":3,\"impact_fit\":2,\"growth_fit\":2,\"reason\":\"2-3 sentences\",\"red_flags\":[],\"cv_tip\":\"one sentence\",\"apply\":true}]\n\nJobs to evaluate:\n{{ $json.batch }}"
+            }
+          ]
+        },
+        "builtInTools": {},
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.googleGemini",
+      "typeVersion": 1.2,
+      "position": [
+        1312,
+        2496
+      ],
+      "id": "c4b0723d-1051-4eea-acf7-ce7953538b38",
+      "name": "Message a Model (Gemini)",
+      "retryOnFail": true,
+      "waitBetweenTries": 5000,
+      "credentials": {
+        "googlePalmApi": {
+          "id": "IUS22yR9XBImjSOU",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const raw = items[0].json.content.parts[0].text;\nconst cleaned = raw.replace(/```json|```/g, '').trim();\nconst jobs = JSON.parse(cleaned);\n\nreturn jobs\n  .filter(job => job.score >= 5)\n  .sort((a, b) => b.score - a.score)\n  .slice(0, 15)\n  .map(job => ({\n    json: {\n      ...job,\n      apply: job.score >= 9 ? true : job.apply\n    }\n  }));"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1632,
+        2496
+      ],
+      "id": "bb9cad8e-a979-4ac3-82eb-5c3e64db799f",
+      "name": "Parse Gemini Response"
+    },
+    {
+      "parameters": {
+        "jsCode": "const today = new Date().toISOString().slice(0, 10);\n\n// Mock data for testing\n// const mockitems = [\n//   { json: {\n//     title: \"Data Analyst\", company: \"Test Corp\", score: 12,\n//     tier: \"Moderate Match\", apply: true, url: \"https://example.com\",\n//     source: \"remotive\", location: \"Remote\",\n//     reason: \"Good fit for analytics roles.\",\n//     cv_tip: \"Highlight SQL and Power BI experience.\",\n//     red_flags: []\n//   }}\n// ];\n\nconst sorted = items.sort((a, b) => b.json.score - a.json.score);\n\nconst rows = sorted.map(j => {\n  const job = j.json;\n  return `| ${job.title || 'N/A'} | ${job.company || 'N/A'} | ${job.score}/16 | ${job.tier} | ${job.apply ? '✅' : '❌'} | ${job.cv_tip || 'N/A'} | [Link](${job.url || ''}) |`;\n}).join('\\n');\n\nconst details = sorted.map(j => {\n  const job = j.json;\n  return `### ${job.title || 'N/A'} — ${job.company || 'N/A'}\n**Score:** ${job.score}/16 | **Tier:** ${job.tier} | **Apply:** ${job.apply ? '✅ Yes' : '❌ No'}\n**Source:** ${job.source || 'N/A'} | **Location:** ${job.location || 'N/A'}\n**Reason:** ${job.reason || 'N/A'}\n**CV Tip:** ${job.cv_tip || 'N/A'}\n**Red Flags:** ${(job.red_flags || []).join(', ') || 'None'}\n**Link:** ${job.url || 'N/A'}`;\n}).join('\\n\\n---\\n\\n');\n\nconst markdown = `# Job Search — ${today}\n\n## Summary Table\n| Title | Company | Score | Tier | Apply | CV Tip | Link |\n|-------|---------|-------|------|-------|--------|------|\n${rows}\n\n---\n\n## Details\n${details}\n`;\n\nconst filename = `Job-Search-${today}.md`;\nconst buffer = Buffer.from(markdown, 'utf8');\n\nreturn [{\n  json: { filename },\n  binary: {\n    data: {\n      data: buffer.toString('base64'),\n      mimeType: 'text/markdown',\n      fileName: filename,\n      fileExtension: 'md'\n    }\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1840,
+        2496
+      ],
+      "id": "245c9010-ffe2-455b-84b5-bb5ad0a82996",
+      "name": "Generate Report (Markdown)",
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "operation": "write",
+        "fileName": "=={{ $('Config (fill in your data)').first().json.vault_path }}/{{ $json.filename }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1.1,
+      "position": [
+        2032,
+        2496
+      ],
+      "id": "04d0212d-4789-4a5d-9e34-5ec096beb71a",
+      "name": "Report — Write to Vault"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Collect url of all jobs scored today\nconst newUrls = items\n  .map(j => j.json.url)\n  .filter(url => url && url !== 'N/A');\n\n// Old list read at the start of this run\nconst oldUrls = $('Seen Jobs — Parse URLs').first().json.seenUrls || [];\n\n// Merge without duplicates\nconst allUrls = Array.from(new Set([...oldUrls, ...newUrls]));\n\nconst content = allUrls.join('\\n');\nconst buffer = Buffer.from(content, 'utf8');\n\nreturn [{\n  json: {},\n  binary: {\n    data: {\n      data: buffer.toString('base64'),\n      mimeType: 'text/markdown',\n      fileName: 'seen_jobs.md',\n      fileExtension: 'md'\n    }\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1840,
+        2704
+      ],
+      "id": "372463b9-6cce-4cd6-b5c7-2d7e60402013",
+      "name": "Prepare Seen Jobs Update"
+    },
+    {
+      "parameters": {
+        "operation": "write",
+        "fileName": "={{ $('Config (fill in your data)').first().json.vault_path }}/seen_jobs.md",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1,
+      "position": [
+        2096,
+        2704
+      ],
+      "id": "ab729d8b-8746-4755-9c96-cb0f01eaf51c",
+      "name": "Seen Jobs — Write Updated File"
+    }
+  ],
+  "connections": {
+    "Config (fill in your data)": {
+      "main": [
+        [
+          {
+            "node": "Dedup + Keyword Filter",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Config (fill in your data)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Message a Model (Gemini)": {
+      "main": [
+        [
+          {
+            "node": "Parse Gemini Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Seen Jobs Update": {
+      "main": [
+        [
+          {
+            "node": "Seen Jobs — Write Updated File",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google HTTP Request": {
+      "main": [
+        [
+          {
+            "node": "Normalize + Date Filter (SerpAPI)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Remotive HTTP Request": {
+      "main": [
+        [
+          {
+            "node": "Normalize + Date Filter (Remotive)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Web3 HTTP Request": {
+      "main": [
+        [
+          {
+            "node": "Extract HTML",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize + Date Filter (SerpAPI)": {
+      "main": [
+        [
+          {
+            "node": "Merge Sources",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize + Date Filter (Remotive)": {
+      "main": [
+        [
+          {
+            "node": "Merge Sources",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Extract HTML": {
+      "main": [
+        [
+          {
+            "node": "Parse Job Links",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Job Links": {
+      "main": [
+        [
+          {
+            "node": "Fetch Job Pages",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Job Pages": {
+      "main": [
+        [
+          {
+            "node": "Rate Limit Wait",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Rate Limit Wait": {
+      "main": [
+        [
+          {
+            "node": "Normalize (No Date, Web3)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize (No Date, Web3)": {
+      "main": [
+        [
+          {
+            "node": "Merge Sources",
+            "type": "main",
+            "index": 2
+          }
+        ]
+      ]
+    },
+    "Seen Jobs — Read File": {
+      "main": [
+        [
+          {
+            "node": "Seen Jobs — Parse URLs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Seen Jobs — Parse URLs": {
+      "main": [
+        [
+          {
+            "node": "Merge Sources",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Dedup + Keyword Filter": {
+      "main": [
+        [
+          {
+            "node": "Google HTTP Request",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Remotive HTTP Request",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Web3 HTTP Request",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Seen Jobs — Read File",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge Sources": {
+      "main": [
+        [
+          {
+            "node": "Build Scoring Batch",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Scoring Batch": {
+      "main": [
+        [
+          {
+            "node": "Rate Limit Wait (Gemini)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Rate Limit Wait (Gemini)": {
+      "main": [
+        [
+          {
+            "node": "Build Gemini Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate Report (Markdown)": {
+      "main": [
+        [
+          {
+            "node": "Report — Write to Vault",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Gemini Payload": {
+      "main": [
+        [
+          {
+            "node": "Message a Model (Gemini)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Gemini Response": {
+      "main": [
+        [
+          {
+            "node": "Generate Report (Markdown)",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Prepare Seen Jobs Update",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  }
+}
